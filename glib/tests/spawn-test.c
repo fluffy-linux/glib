@@ -28,6 +28,7 @@
 #include <glib/gstdio.h>
 
 #ifdef G_OS_UNIX
+#include <paths.h>
 #include <unistd.h>
 #endif
 
@@ -238,7 +239,7 @@ test_spawn_basics (void)
 
   err = NULL;
 #ifdef G_OS_UNIX
-  result = g_spawn_command_line_sync ("/bin/sh -c 'echo hello'",
+  result = g_spawn_command_line_sync (_PATH_BSHELL " -c 'echo hello'",
                                       &output, NULL, NULL, &err);
   g_assert_no_error (err);
   g_assert_true (result);
@@ -476,7 +477,7 @@ test_spawn_stdio_overwrite (void)
             g_assert_no_error (error);
           }
 
-        command_line = g_strdup_printf ("/bin/sh -c '%s%s%s'",
+        command_line = g_strdup_printf (_PATH_BSHELL " -c '%s%s%s'",
                                         output_return_state == OPENED? "echo stdout": "",
                                         output_return_state == OPENED && error_return_state == OPENED? ";" : "",
                                         error_return_state == OPENED? "echo stderr >&2": "");

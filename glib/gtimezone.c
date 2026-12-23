@@ -558,6 +558,9 @@ resolve_symlink_to_zoneinfo (const char *initial_path, const char *zoneinfo)
 static const gchar *
 zone_info_base_dir (void)
 {
+#ifdef ZONEINFO_DIR
+  return ZONEINFO_DIR;              /* The build's */
+#else
   GStatBuf buf;
 
   if (g_lstat ("/usr/share/zoneinfo", &buf) == 0 && S_ISDIR (buf.st_mode))
@@ -569,6 +572,7 @@ zone_info_base_dir (void)
 
   /* need a better fallback case */
   return "/usr/share/zoneinfo";
+#endif
 }
 
 static gchar *

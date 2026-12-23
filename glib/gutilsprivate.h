@@ -79,6 +79,10 @@ g_isnan (double d)
 #endif
 }
 
+#ifdef G_OS_UNIX
+gchar *g_expand_search_path (const gchar *search_path);
+#endif
+
 G_END_DECLS
 
 #endif /* __G_UTILS_PRIVATE_H__ */

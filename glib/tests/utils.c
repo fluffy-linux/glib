@@ -38,6 +38,7 @@
 #include <string.h>
 #include <stdarg.h>
 #ifdef G_OS_UNIX
+#include <paths.h>
 #include <sys/utsname.h>
 #endif
 #ifdef G_OS_WIN32
@@ -472,7 +473,7 @@ test_find_program (void)
   g_assert_nonnull (res);
   g_free (res);
 
-  res = g_find_program_in_path ("/bin/sh");
+  res = g_find_program_in_path (_PATH_BSHELL);
   g_assert_nonnull (res);
   g_free (res);
 
@@ -644,13 +645,13 @@ test_find_program_for_path (void)
 
   old_cwd = g_get_current_dir ();
   g_chdir ("/");
-  found_path = find_program_for_path ("sh", "sbin:bin:usr/bin:usr/sbin", NULL);
+  found_path = find_program_for_path ("sh", "sw/bash/bin", NULL);
   g_chdir (old_cwd);
   g_clear_pointer (&old_cwd, g_free);
   g_assert_nonnull (found_path);
   g_clear_pointer (&found_path, g_free);
 
-  found_path = find_program_for_path ("sh", "sbin:bin:usr/bin:usr/sbin", "/");
+  found_path = find_program_for_path ("sh", "sw/bash/bin", "/");
   g_assert_nonnull (found_path);
   g_clear_pointer (&found_path, g_free);
 #endif /* G_OS_UNIX */

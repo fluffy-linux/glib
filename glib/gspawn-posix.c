@@ -28,6 +28,7 @@
 #include <unistd.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <paths.h>
 #include <signal.h>
 #include <string.h>
 #include <stdlib.h>   /* for fdwalk */
@@ -67,6 +68,7 @@
 #include "gstrfuncs.h"
 #include "gtestutils.h"
 #include "gutils.h"
+#include "gutilsprivate.h"
 #include "glibintl.h"
 #include "glib-unix.h"
 
@@ -1280,6 +1282,7 @@ fork_exec (gboolean              intermediate_child,
   guint pipe_flags = cloexec_pipes ? O_CLOEXEC : 0;
   gint status;
   const gchar *chosen_search_path;
+  gchar *expanded_search_path = NULL;
   gchar *search_path_buffer = NULL;
   gchar *search_path_buffer_heap = NULL;
   gsize search_path_buffer_len = 0;
@@ -1408,8 +1411,12 @@ fork_exec (gboolean              intermediate_child,
        * * what to search if PATH is unset. POSIX may, dunno.
        * */
 
-      chosen_search_path = "/bin:/usr/bin:.";
+      chosen_search_path = _PATH_DEFPATH ":.";
     }
+
+  /* glob() allocates, so this too has to be done before fork(). */
+  if (chosen_search_path != NULL)
+    chosen_search_path = expanded_search_path = g_expand_search_path (chosen_search_path);
 
   if (search_path || search_path_from_envp)
     g_assert (chosen_search_path != NULL);
@@ -1740,6 +1747,7 @@ fork_exec (gboolean              intermediate_child,
       g_unix_pipe_close (&child_pid_report_pipe, G_UNIX_PIPE_END_READ, NULL);
 
       g_free (search_path_buffer_heap);
+      g_free (expanded_search_path);
       g_free (argv_buffer_heap);
       g_free (source_fds_copy);
 
@@ -1793,6 +1801,7 @@ success:
   g_unix_pipe_clear (&child_pid_report_pipe);
 
   g_clear_pointer (&search_path_buffer_heap, g_free);
+  g_clear_pointer (&expanded_search_path, g_free);
   g_clear_pointer (&argv_buffer_heap, g_free);
   g_clear_pointer (&source_fds_copy, g_free);
 
@@ -1819,7 +1828,7 @@ script_execute (const gchar *file,
   if (argc + 2 > argv_buffer_len)
     return FALSE;
 
-  argv_buffer[0] = (char *) "/bin/sh";
+  argv_buffer[0] = (char *) _PATH_BSHELL;
   argv_buffer[1] = (char *) file;
   while (argc > 0)
     {

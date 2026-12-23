@@ -40,6 +40,10 @@
 #include <string.h>
 #include <ctype.h>		/* For tolower() */
 #include <errno.h>
+#ifdef G_OS_UNIX
+#include <glob.h>
+#include <paths.h>
+#endif
 #include <sys/types.h>
 #include <sys/stat.h>
 #ifdef G_OS_UNIX
@@ -306,8 +310,8 @@ g_find_program_for_path (const char *program,
   char *program_path = NULL;
   const gchar *p;
   gchar *name, *freeme;
-#ifdef G_OS_WIN32
   const gchar *path_copy;
+#ifdef G_OS_WIN32
   gchar *filename = NULL, *appdir = NULL;
   gchar *sysdir = NULL, *windir = NULL;
   int n;
@@ -385,8 +389,10 @@ g_find_program_for_path (const char *program,
        * what to search if PATH is unset. POSIX may, dunno.
        */
       
-      path = "/bin:/usr/bin:.";
+      path = _PATH_DEFPATH ":.";
     }
+
+  path = path_copy = g_expand_search_path (path);
 #else
   if G_LIKELY (original_path == NULL)
     {
@@ -499,9 +505,7 @@ g_find_program_for_path (const char *program,
           g_free (program_path);
           g_free (startp_path);
           g_free (freeme);
-#ifdef G_OS_WIN32
 	  g_free ((gchar *) path_copy);
-#endif
           return ret;
         }
 
@@ -511,9 +515,7 @@ g_find_program_for_path (const char *program,
 
   g_free (program_path);
   g_free (freeme);
-#ifdef G_OS_WIN32
   g_free ((gchar *) path_copy);
-#endif
 
   return NULL;
 }
@@ -2591,6 +2593,47 @@ g_win32_get_system_data_dirs_for_module (void (*address_of_function)(void))
 
 #endif
 
+/* The lists when their variables are not set. The build can give others. */
+#ifndef DEFAULT_XDG_DATA_DIRS
+#define DEFAULT_XDG_DATA_DIRS "/usr/local/share/:/usr/share/"
+#endif
+#ifndef DEFAULT_XDG_CONFIG_DIRS
+#define DEFAULT_XDG_CONFIG_DIRS "/etc/xdg"
+#endif
+
+#ifdef G_OS_UNIX
+/*< private >
+ * g_expand_search_path:
+ * @search_path: (type filename): a colon-separated list of directories
+ *
+ * Fluffy installs each package in its own directory of /sw, so an element
+ * of its search lists can have `*` for a component: every package's bin is
+ * one element of `PATH`. This gives the list with each such element replaced
+ * by the directories it stands for, in the order execvp() tries them. The
+ * other elements stay as they are.
+ *
+ * Returns: (transfer full) (type filename): the expanded list
+ */
+gchar *
+g_expand_search_path (const gchar *search_path)
+{
+#ifdef GLOB_PATHS
+  glob_t dirs;
+
+  if (strchr (search_path, '*') != NULL &&
+      glob (search_path, GLOB_PATHS | GLOB_ONLYDIR | GLOB_NOMAGIC, NULL, &dirs) == 0)
+    {
+      gchar *expanded = g_strjoinv (G_SEARCHPATH_SEPARATOR_S, dirs.gl_pathv);
+
+      globfree (&dirs);
+      return expanded;
+    }
+#endif
+
+  return g_strdup (search_path);
+}
+#endif
+
 static gchar **
 g_build_system_data_dirs (void)
 {
@@ -2602,9 +2645,11 @@ g_build_system_data_dirs (void)
    */
 #ifndef G_OS_WIN32
   if (!data_dirs || !data_dirs[0])
-    data_dirs = "/usr/local/share/:/usr/share/";
+    data_dirs = DEFAULT_XDG_DATA_DIRS;
 
+  data_dirs = g_expand_search_path (data_dirs);
   data_dir_vector = g_strsplit (data_dirs, G_SEARCHPATH_SEPARATOR_S, 0);
+  g_free (data_dirs);
 #else
   if (!data_dirs || !data_dirs[0])
     data_dir_vector = g_strdupv ((gchar **) g_win32_get_system_data_dirs_for_module_real (NULL));
@@ -2679,7 +2724,7 @@ static gchar **
 g_build_system_config_dirs (void)
 {
   gchar **conf_dir_vector = NULL;
-  const gchar *conf_dirs = g_getenv ("XDG_CONFIG_DIRS");
+  gchar *conf_dirs = (gchar *) g_getenv ("XDG_CONFIG_DIRS");
 #ifdef G_OS_WIN32
   if (conf_dirs)
     {
@@ -2699,9 +2744,11 @@ g_build_system_config_dirs (void)
     }
 #else
   if (!conf_dirs || !conf_dirs[0])
-    conf_dirs = "/etc/xdg";
+    conf_dirs = DEFAULT_XDG_CONFIG_DIRS;
 
+  conf_dirs = g_expand_search_path (conf_dirs);
   conf_dir_vector = g_strsplit (conf_dirs, G_SEARCHPATH_SEPARATOR_S, 0);
+  g_free (conf_dirs);
 #endif
 
   return g_steal_pointer (&conf_dir_vector);

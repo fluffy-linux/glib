@@ -23,6 +23,7 @@
 
 #include "portal-support-utils.h"
 
+#include <paths.h>
 #include <glib.h>
 #include <glib/gstdio.h>
 
@@ -62,7 +63,7 @@ create_fake_snapctl (const char *path,
   char *snapctl;
 
   snapctl = g_build_filename (path, "snapctl", NULL);
-  snapctl_content = g_strdup_printf ("#!/bin/sh\n" \
+  snapctl_content = g_strdup_printf ("#!" _PATH_BSHELL "\n" \
                                      "[ \"$1\" != 'is-connected' ] && exit 2\n"
                                      "[ -z \"$2\" ] && exit 3\n"
                                      "[ -n \"$3\" ] && exit 4\n"

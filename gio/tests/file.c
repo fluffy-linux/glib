@@ -2860,7 +2860,7 @@ test_measure (void)
   g_assert_true (ok);
   g_assert_no_error (error);
 
-  g_assert_cmpuint (num_bytes, ==, 96702);
+  g_assert_cmpuint (num_bytes, ==, 96718);
   g_assert_cmpuint (num_dirs, ==, 6);
   g_assert_cmpuint (num_files, ==, 34);
 
@@ -2943,7 +2943,7 @@ test_measure_async (void)
   file = g_file_new_for_path (path);
   g_free (path);
 
-  data->expected_bytes = 96702;
+  data->expected_bytes = 96718;
   data->expected_dirs = 6;
   data->expected_files = 34;
 

@@ -50,7 +50,8 @@ test_repository_search_paths_default (void)
 
   search_paths = gi_repository_get_search_path (repository, &n_search_paths);
   g_assert_nonnull (search_paths);
-  g_assert_cmpuint (g_strv_length ((char **) search_paths), ==, 2);
+  /* The packages' own directories, if any, come after these. */
+  g_assert_cmpuint (g_strv_length ((char **) search_paths), >=, 2);
 
   g_assert_cmpstr (search_paths[0], ==, g_get_tmp_dir ());
 
@@ -73,7 +74,7 @@ test_repository_search_paths_prepend (void)
   gi_repository_prepend_search_path (repository, g_test_get_dir (G_TEST_BUILT));
   search_paths = gi_repository_get_search_path (repository, &n_search_paths);
   g_assert_nonnull (search_paths);
-  g_assert_cmpuint (g_strv_length ((char **) search_paths), ==, 3);
+  g_assert_cmpuint (g_strv_length ((char **) search_paths), >=, 3);
 
   g_assert_cmpstr (search_paths[0], ==, g_test_get_dir (G_TEST_BUILT));
   g_assert_cmpstr (search_paths[1], ==, g_get_tmp_dir ());
@@ -85,7 +86,7 @@ test_repository_search_paths_prepend (void)
   gi_repository_prepend_search_path (repository, g_test_get_dir (G_TEST_DIST));
   search_paths = gi_repository_get_search_path (repository, &n_search_paths);
   g_assert_nonnull (search_paths);
-  g_assert_cmpuint (g_strv_length ((char **) search_paths), ==, 4);
+  g_assert_cmpuint (g_strv_length ((char **) search_paths), >=, 4);
 
   g_assert_cmpstr (search_paths[0], ==, g_test_get_dir (G_TEST_DIST));
   g_assert_cmpstr (search_paths[1], ==, g_test_get_dir (G_TEST_BUILT));

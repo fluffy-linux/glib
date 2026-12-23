@@ -77,6 +77,8 @@ glib__private__ (void)
     g_set_prgname_once,
 
     g_datalist_id_update_atomic,
+
+    g_expand_search_path,
   };
 
   return &table;

@@ -25,6 +25,10 @@
 #include <gio/gio.h>
 #include <glibconfig.h>
 
+#ifdef G_OS_UNIX
+#include <glob.h>
+#endif
+
 #ifdef G_OS_WIN32
   #ifdef _MSC_VER
     #define MODULE_FILENAME(x) "" x ".dll"
@@ -152,6 +156,33 @@ test_module_scan_all_with_scope (void)
   g_test_trap_assert_passed ();
 }
 
+#ifdef GLOB_PATHS
+/* The directory GIO loads its modules from can have `*` for a component:
+ * every package's. */
+static void
+test_module_dir_wildcard (void)
+{
+#ifdef GLIB_STATIC_COMPILATION
+  /* Disabled for the same reason as test_module_scan_all. */
+  g_test_skip ("GIOExtensionPoint with dynamic modules isn't supported in static builds.");
+  return;
+#endif
+
+  if (g_test_subprocess ())
+    {
+      GIOExtensionPoint *ep = g_io_extension_point_register ("test-extension-point");
+
+      g_setenv ("GIO_MODULE_DIR", g_test_get_filename (G_TEST_BUILT, "..", "*", "modules", NULL), TRUE);
+      /* Anything that looks for an implementation loads the modules. */
+      g_vfs_get_default ();
+      g_assert_cmpuint (g_list_length (g_io_extension_point_get_extensions (ep)), ==, 2);
+      return;
+    }
+  g_test_trap_subprocess (NULL, 0, INHERIT_ALL);
+  g_test_trap_assert_passed ();
+}
+#endif
+
 int
 main (int argc, char *argv[])
 {
@@ -160,6 +191,9 @@ main (int argc, char *argv[])
   g_test_add_func ("/giomodule/extension-point", test_extension_point);
   g_test_add_func ("/giomodule/module-scan-all", test_module_scan_all);
   g_test_add_func ("/giomodule/module-scan-all-with-scope", test_module_scan_all_with_scope);
+#ifdef GLOB_PATHS
+  g_test_add_func ("/giomodule/module-dir-wildcard", test_module_dir_wildcard);
+#endif
 
   return g_test_run ();
 }

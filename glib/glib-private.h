@@ -309,6 +309,9 @@ typedef struct {
                                            GDataListUpdateAtomicFunc callback,
                                            gpointer user_data);
 
+  /* See gutils.c */
+  gchar * (* g_expand_search_path) (const gchar *search_path);
+
   /* Add other private functions here, initialize them in glib-private.c */
 } GLibPrivateVTable;
 

@@ -1293,6 +1293,12 @@ get_gio_module_dir_darwin (void)
 }
 #endif
 
+/* The directories to load modules from: GIO's own, or the build's list, in which
+ * an element can have `*` for a component. */
+#ifndef GIO_MODULE_DIRS
+#define GIO_MODULE_DIRS GIO_MODULE_DIR
+#endif
+
 static gchar *
 get_gio_module_dir (void)
 {
@@ -1311,7 +1317,7 @@ get_gio_module_dir (void)
 #elif defined(__APPLE__)
       module_dir = get_gio_module_dir_darwin ();
 #else
-      module_dir = g_strdup (GIO_MODULE_DIR);
+      module_dir = g_strdup (GIO_MODULE_DIRS);
 #endif
     }
 
@@ -1330,7 +1336,8 @@ _g_io_modules_ensure_loaded (void)
   if (g_once_init_enter (&loaded_dirs))
     {
       gboolean is_setuid = GLIB_PRIVATE_CALL (g_check_setuid) ();
-      gchar *module_dir;
+      gchar *module_dir, *expanded;
+      gchar **module_dirs;
 
       scope = g_io_module_scope_new (G_IO_MODULE_SCOPE_BLOCK_DUPLICATES);
 
@@ -1353,8 +1360,13 @@ _g_io_modules_ensure_loaded (void)
 
       /* Then load the compiled in path */
       module_dir = get_gio_module_dir ();
+      expanded = GLIB_PRIVATE_CALL (g_expand_search_path) (module_dir);
+      module_dirs = g_strsplit (expanded, G_SEARCHPATH_SEPARATOR_S, 0);
 
-      g_io_modules_scan_all_in_directory_with_scope (module_dir, scope);
+      for (gsize i = 0; module_dirs[i] != NULL; i++)
+        g_io_modules_scan_all_in_directory_with_scope (module_dirs[i], scope);
+      g_strfreev (module_dirs);
+      g_free (expanded);
       g_free (module_dir);
 
       g_io_module_scope_free (scope);

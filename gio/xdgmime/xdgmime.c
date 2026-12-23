@@ -21,6 +21,7 @@
 #include "xdgmimeicon.h"
 #include "xdgmimeparent.h"
 #include "xdgmimecache.h"
+#include <glob.h>
 #include <stdio.h>
 #include <string.h>
 #include <sys/stat.h>
@@ -212,14 +213,18 @@ xdg_mime_init_from_directory (const char *directory,
   return FALSE; /* Keep processing */
 }
 
+/* As in gutils.c. */
+#ifndef DEFAULT_XDG_DATA_DIRS
+#define DEFAULT_XDG_DATA_DIRS "/usr/local/share/:/usr/share/"
+#endif
+
 /* Set @xdg_dirs from the environment. It must not have been set already. */
 static void
 xdg_init_dirs (void)
 {
   const char *xdg_data_home, *home, *xdg_data_dirs;
-  const char *ptr;
-  size_t n_dirs = 0;
-  size_t i, current_dir;
+  glob_t data_dirs;
+  size_t i, current_dir = 0;
 
   assert (xdg_dirs == NULL);
 
@@ -227,19 +232,15 @@ xdg_init_dirs (void)
   home = getenv ("HOME");
   xdg_data_dirs = getenv ("XDG_DATA_DIRS");
 
-  if (xdg_data_dirs == NULL)
-    xdg_data_dirs = "/usr/local/share/:/usr/share/";
+  /* As g_get_system_data_dirs(): each Fluffy package has its own share, and
+   * an element of the list can have `*` for a component. */
+  if (xdg_data_dirs == NULL || xdg_data_dirs[0] == '\0')
+    xdg_data_dirs = DEFAULT_XDG_DATA_DIRS;
 
-  /* Work out how many dirs we’re dealing with. */
-  if (xdg_data_home != NULL || home != NULL)
-    n_dirs++;
-  n_dirs++;  /* initial entry in @xdg_data_dirs */
-  for (i = 0; xdg_data_dirs[i] != '\0'; i++)
-    if (xdg_data_dirs[i] == ':')
-      n_dirs++;
+  if (glob (xdg_data_dirs, GLOB_PATHS | GLOB_ONLYDIR | GLOB_NOMAGIC, NULL, &data_dirs) != 0)
+    data_dirs = (glob_t) { 0 };
 
-  xdg_dirs = calloc (n_dirs + 1  /* NULL terminator */, sizeof (char *));
-  current_dir = 0;
+  xdg_dirs = calloc (data_dirs.gl_pathc + 2  /* home, NULL terminator */, sizeof (char *));
 
   /* $XDG_DATA_HOME */
   if (xdg_data_home != NULL)
@@ -264,37 +265,17 @@ xdg_init_dirs (void)
     }
 
   /* $XDG_DATA_DIRS */
-  ptr = xdg_data_dirs;
-
-  while (*ptr != '\000')
+  for (i = 0; i < data_dirs.gl_pathc; i++)
     {
-      const char *end_ptr;
       char *dir;
-      int len;
 
-      end_ptr = ptr;
-      while (*end_ptr != ':' && *end_ptr != '\000')
-        end_ptr ++;
-
-      if (end_ptr == ptr)
-        {
-          ptr++;
-          continue;
-        }
-
-      if (*end_ptr == ':')
-        len = end_ptr - ptr;
-      else
-        len = end_ptr - ptr + 1;
-      dir = malloc (len + strlen ("/mime/") + 1);
-      strncpy (dir, ptr, len);
-      dir[len] = '\0';
+      dir = malloc (strlen (data_dirs.gl_pathv[i]) + strlen ("/mime/") + 1);
+      strcpy (dir, data_dirs.gl_pathv[i]);
       strcat (dir, "/mime/");
 
       xdg_dirs[current_dir++] = dir;
-
-      ptr = end_ptr;
     }
+  globfree (&data_dirs);
 
   /* NULL terminator */
   xdg_dirs[current_dir] = NULL;

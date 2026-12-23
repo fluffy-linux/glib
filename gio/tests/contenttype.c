@@ -1,5 +1,10 @@
 #include <gio/gio.h>
+#include <glib/gstdio.h>
 #include <string.h>
+
+#ifdef G_OS_UNIX
+#include <glob.h>
+#endif
 
 #define g_assert_content_type_equals(s1, s2) 			\
   do { 								\
@@ -550,6 +555,57 @@ test_mime_to_content (void)
 #endif
 }
 
+#ifdef GLOB_PATHS
+/* An element of XDG_DATA_DIRS can have `*` for a component: every package's
+ * share. PREFIX has the packages a and b; only b has a MIME database. */
+static void
+test_data_dirs_wildcard (void)
+{
+  gchar *prefix, *a_share, *b_mime, *globs, *path;
+  GError *error = NULL;
+
+  if (g_test_subprocess ())
+    {
+      gchar *type = g_content_type_guess ("file.wildcard", NULL, 0, NULL);
+
+      g_assert_cmpstr (type, ==, "text/x-wildcard");
+      g_free (type);
+      return;
+    }
+
+  prefix = g_dir_make_tmp ("glib-wildcard-XXXXXX", &error);
+  g_assert_no_error (error);
+  a_share = g_build_filename (prefix, "a", "share", NULL);
+  b_mime = g_build_filename (prefix, "b", "share", "mime", NULL);
+  globs = g_build_filename (b_mime, "globs2", NULL);
+  path = g_strconcat ("/nonexistent:", prefix, "/*/share", NULL);
+
+  g_assert_no_errno (g_mkdir_with_parents (a_share, 0755));
+  g_assert_no_errno (g_mkdir_with_parents (b_mime, 0755));
+  g_file_set_contents (globs, "50:text/x-wildcard:*.wildcard\n", -1, &error);
+  g_assert_no_error (error);
+
+  g_setenv ("XDG_DATA_DIRS", path, TRUE);
+  g_test_trap_subprocess (NULL, 0, G_TEST_SUBPROCESS_INHERIT_STDERR);
+  g_test_trap_assert_passed ();
+  g_unsetenv ("XDG_DATA_DIRS");
+
+  g_remove (globs);
+  for (const gchar *dirs[] = { "a/share", "a", "b/share/mime", "b/share", "b", "", NULL }, **d = dirs; *d != NULL; d++)
+    {
+      gchar *dir = g_build_filename (prefix, *d, NULL);
+      g_assert_no_errno (g_rmdir (dir));
+      g_free (dir);
+    }
+
+  g_free (prefix);
+  g_free (a_share);
+  g_free (b_mime);
+  g_free (globs);
+  g_free (path);
+}
+#endif
+
 int
 main (int argc, char *argv[])
 {
@@ -571,6 +627,9 @@ main (int argc, char *argv[])
                    test_tree_invalid_encoding);
   g_test_add_func ("/contenttype/test_type_is_a_special_case",
                    test_type_is_a_special_case);
+#ifdef GLOB_PATHS
+  g_test_add_func ("/contenttype/data-dirs-wildcard", test_data_dirs_wildcard);
+#endif
 
   return g_test_run ();
 }

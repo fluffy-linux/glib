@@ -25,6 +25,7 @@
 
 #include "config.h"
 
+#include <glob.h>
 #include <stdio.h>
 #include <string.h>
 #include <stdlib.h>
@@ -281,6 +282,9 @@ gi_repository_init (GIRepository *repository)
       const char *libdir;
       char *typelib_dir;
       const char *type_lib_path_env;
+#ifdef GI_TYPELIB_DIRS
+      glob_t package_dirs;
+#endif
 
       /* This variable is intended to take precedence over both:
        *   - the default search path;
@@ -306,6 +310,17 @@ gi_repository_init (GIRepository *repository)
       typelib_dir = g_build_filename (libdir, "girepository-1.0", NULL);
 
       g_ptr_array_add (repository->typelib_search_path, g_steal_pointer (&typelib_dir));
+
+#ifdef GI_TYPELIB_DIRS
+      /* Then the build's list, in which an element can have `*` for a
+       * component: the directory of every package. */
+      if (glob (GI_TYPELIB_DIRS, GLOB_PATHS | GLOB_ONLYDIR, NULL, &package_dirs) == 0)
+        {
+          for (size_t i = 0; i < package_dirs.gl_pathc; i++)
+            g_ptr_array_add (repository->typelib_search_path, g_strdup (package_dirs.gl_pathv[i]));
+          globfree (&package_dirs);
+        }
+#endif
     }
 
   repository->library_paths = g_ptr_array_new_null_terminated (1, g_free, TRUE);

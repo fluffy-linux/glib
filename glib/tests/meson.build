@@ -79,7 +79,9 @@ glib_tests = {
       ? ['-Wno-alloc-size-larger-than'] : [],
   },
   'monotonic-time' : {},
-  'mutex' : {},
+  'mutex' : {
+    'suite' : ['slow'],
+  },
   'node' : {},
   'once' : {},
   'onceinit' : {},
@@ -116,7 +118,9 @@ glib_tests = {
     'c_args' : use_pcre2_static_flag ? ['-DPCRE2_STATIC'] : [],
   },
   'relation' : {},
-  'rwlock' : {},
+  'rwlock' : {
+    'suite' : ['slow'],
+  },
   'scannerapi' : {},
   'search-utils' : {},
   'sequence' : {
@@ -188,7 +192,9 @@ glib_tests = {
   'unicode-encoding' : {},
   'unicode-normalize': {},
   'uri' : {},
-  '1bit-mutex' : {},
+  '1bit-mutex' : {
+    'suite' : ['slow'],
+  },
   '1bit-emufutex' : {
     'source' : '1bit-mutex.c',
     'c_args' : ['-DTEST_EMULATED_FUTEX'],

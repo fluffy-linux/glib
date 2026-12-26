@@ -100,6 +100,17 @@
 #endif /* __GLIBC__ */
 #endif /* HAVE_POSIX_SPAWN */
 
+/* glibc 2.34's posix_spawn() can also close all file descriptors from a given
+ * one on in the child, and change its directory.  So it can be used for the
+ * default flags, too: then a process with much memory doesn't have to be
+ * copied (nor its page tables) only to start another program.
+ */
+#if defined(POSIX_SPAWN_AVAILABLE) && defined(__GLIBC__)
+#if __GLIBC_PREREQ(2,34)
+#define POSIX_SPAWN_CLOSES_AND_CHANGES_DIR
+#endif
+#endif
+
 #ifdef HAVE__NSGETENVIRON
 #define environ (*_NSGetEnviron())
 #else
@@ -1001,8 +1012,10 @@ read_ints (int      fd,
 
 #ifdef POSIX_SPAWN_AVAILABLE
 static gboolean
-do_posix_spawn (const gchar * const *argv,
+do_posix_spawn (const gchar *working_directory,
+                const gchar * const *argv,
                 const gchar * const *envp,
+                gboolean    close_descriptors,
                 gboolean    search_path,
                 gboolean    stdout_to_null,
                 gboolean    stderr_to_null,
@@ -1206,6 +1219,25 @@ do_posix_spawn (const gchar * const *argv,
         goto out_close_fds;
     }
 
+#ifdef POSIX_SPAWN_CLOSES_AND_CHANGES_DIR
+  if (close_descriptors)
+    {
+      g_assert (n_fds == 0);
+      r = posix_spawn_file_actions_addclosefrom_np (&file_actions, 3);
+      if (r != 0)
+        goto out_close_fds;
+    }
+
+  if (working_directory != NULL)
+    {
+      r = posix_spawn_file_actions_addchdir_np (&file_actions, working_directory);
+      if (r != 0)
+        goto out_close_fds;
+    }
+#else
+  g_assert (!close_descriptors && working_directory == NULL);
+#endif
+
   argv_pass = file_and_argv_zero ? argv + 1 : argv;
   if (envp == NULL)
     envp = (const gchar * const *) environ;
@@ -1335,15 +1367,26 @@ fork_exec (gboolean              intermediate_child,
   child_close_fds[n_child_close_fds++] = -1;
 
 #ifdef POSIX_SPAWN_AVAILABLE
-  if (!intermediate_child && working_directory == NULL && !close_descriptors &&
+  if (!intermediate_child &&
+#ifdef POSIX_SPAWN_CLOSES_AND_CHANGES_DIR
+      (!close_descriptors || n_fds == 0) &&
+#else
+      working_directory == NULL && !close_descriptors &&
+#endif
+      /* (Without PATH the regular codepath also looks in the current directory.
+       * And it knows what to do when one of these is itself a standard stream.) */
+      (!search_path || g_getenv ("PATH") != NULL) &&
+      !IS_STD_FILENO (stdin_fd) && !IS_STD_FILENO (stdout_fd) && !IS_STD_FILENO (stderr_fd) &&
       !search_path_from_envp && child_setup == NULL)
     {
       g_trace_mark (G_TRACE_CURRENT_TIME, 0,
                     "GLib", "posix_spawn",
                     "%s", argv[0]);
 
-      status = do_posix_spawn (argv,
+      status = do_posix_spawn (working_directory,
+                               argv,
                                envp,
+                               close_descriptors,
                                search_path,
                                stdout_to_null,
                                stderr_to_null,
@@ -1360,11 +1403,13 @@ fork_exec (gboolean              intermediate_child,
       if (status == 0)
         goto success;
 
-      if (status != ENOEXEC)
+      /* With a directory, the regular codepath finds out whether that or the
+       * program is what can't be used, and says so. */
+      if (status != ENOEXEC && working_directory == NULL)
         {
           g_set_error (error,
                        G_SPAWN_ERROR,
-                       G_SPAWN_ERROR_FAILED,
+                       _g_spawn_exec_err_to_g_error (status),
                        _("Failed to spawn child process “%s” (%s)"),
                        argv[0],
                        g_strerror (status));
@@ -1376,7 +1421,8 @@ fork_exec (gboolean              intermediate_child,
        * So if it fails with ENOEXEC, we fall through to the regular
        * gspawn codepath so that script execution can be attempted,
        * per standard gspawn behaviour. */
-      g_debug ("posix_spawn failed (ENOEXEC), fall back to regular gspawn");
+      g_debug ("posix_spawn failed (%s), fall back to regular gspawn",
+               g_strerror (status));
     }
   else
     {

@@ -27,6 +27,7 @@
 
 #include <glib.h>
 #include <locale.h>
+#include <stdlib.h>
 #include <string.h>
 #include <fcntl.h>
 #include <glib/gstdio.h>
@@ -514,6 +515,74 @@ test_spawn_nonexistent (void)
   g_clear_error (&error);
 }
 
+#ifdef G_OS_UNIX
+static void
+do_nothing (gpointer user_data)
+{
+}
+
+/* Without %G_SPAWN_LEAVE_DESCRIPTORS_OPEN a child has the three standard FDs
+ * only, and it runs in the directory it is given: both when it is started with
+ * posix_spawn() and with fork(), which a child setup function needs. */
+static void
+test_spawn_closes_and_changes_dir (void)
+{
+  GSpawnChildSetupFunc setups[] = { NULL, do_nothing };
+  const gchar *script = "pwd -P; for fd in 3 4 5 6 7 8 9; do if (: >&$fd) 2>/dev/null; then echo \"open: $fd\"; fi; done";
+  const gchar *argv[] = { "sh", "-c", script, NULL };
+  const gchar *nonexistent[] = { "this does not exist", NULL };
+  GError *local_error = NULL;
+  gchar *dir, *real_dir, *expected, *missing;
+  gint fds[3];
+
+  dir = g_dir_make_tmp ("glib-spawn-test-XXXXXX", &local_error);
+  g_assert_no_error (local_error);
+  real_dir = realpath (dir, NULL);
+  g_assert_nonnull (real_dir);
+  expected = g_strconcat (real_dir, "\n", NULL);
+  missing = g_build_filename (dir, "missing", NULL);
+
+  /* These would get into the child. */
+  for (gsize i = 0; i < G_N_ELEMENTS (fds); i++)
+    {
+      fds[i] = open ("/dev/null", O_WRONLY);
+      g_assert_cmpint (fds[i], >=, 0);
+    }
+
+  for (gsize i = 0; i < G_N_ELEMENTS (setups); i++)
+    {
+      gchar *output = NULL;
+      gint wait_status = -1;
+
+      g_spawn_sync (dir, (gchar **) argv, NULL, G_SPAWN_SEARCH_PATH, setups[i], NULL,
+                    &output, NULL, &wait_status, &local_error);
+      g_assert_no_error (local_error);
+      g_assert_cmpint (wait_status, ==, 0);
+      g_assert_cmpstr (output, ==, expected);
+      g_free (output);
+
+      /* It is known what can't be used: the directory or the program. */
+      g_spawn_sync (missing, (gchar **) argv, NULL, G_SPAWN_SEARCH_PATH, setups[i], NULL,
+                    NULL, NULL, NULL, &local_error);
+      g_assert_error (local_error, G_SPAWN_ERROR, G_SPAWN_ERROR_CHDIR);
+      g_clear_error (&local_error);
+
+      g_spawn_sync (dir, (gchar **) nonexistent, NULL, G_SPAWN_DEFAULT, setups[i], NULL,
+                    NULL, NULL, NULL, &local_error);
+      g_assert_error (local_error, G_SPAWN_ERROR, G_SPAWN_ERROR_NOENT);
+      g_clear_error (&local_error);
+    }
+
+  for (gsize i = 0; i < G_N_ELEMENTS (fds); i++)
+    close (fds[i]);
+  g_assert_cmpint (g_rmdir (dir), ==, 0);
+  g_free (missing);
+  g_free (expected);
+  free (real_dir);
+  g_free (dir);
+}
+#endif
+
 /* Test that FD assignments in a spawned process don’t overwrite and break the
  * child_err_report_fd which is used to report error information back from the
  * intermediate child process to the parent.
@@ -612,6 +681,9 @@ main (int   argc,
   g_test_add_func ("/gthread/spawn-async-with-invalid-fds", test_spawn_async_with_invalid_fds);
   g_test_add_func ("/gthread/spawn-script", test_spawn_script);
   g_test_add_func ("/gthread/spawn/nonexistent", test_spawn_nonexistent);
+#ifdef G_OS_UNIX
+  g_test_add_func ("/gthread/spawn/closes-and-changes-dir", test_spawn_closes_and_changes_dir);
+#endif
   g_test_add_func ("/gthread/spawn-posix-spawn", test_posix_spawn);
   g_test_add_func ("/gthread/spawn/fd-assignment-clash", test_spawn_fd_assignment_clash);
 
